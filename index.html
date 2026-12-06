@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Trade Journal</title>
+  <meta name="theme-color" content="#0f766e">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Trade Journal</h1>
+    <nav id="tabs" aria-label="Sections">
+      <button data-tab="trades" class="active">Trades</button>
+      <button data-tab="calendar">Calendar</button>
+      <button data-tab="reports">Reports</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- TRADES -->
+    <section id="tab-trades" class="tab">
+      <form id="trade-form" class="card" autocomplete="off">
+        <h2 id="form-title">Add trade</h2>
+        <div class="seg" role="radiogroup" aria-label="Side">
+          <input type="radio" name="side" id="side-buy" value="BUY" checked><label for="side-buy">Buy</label>
+          <input type="radio" name="side" id="side-sell" value="SELL"><label for="side-sell">Sell</label>
+        </div>
+        <div class="grid">
+          <label>Stock
+            <input id="f-symbol" list="symbols" required placeholder="e.g. ASML" autocapitalize="characters">
+            <datalist id="symbols"></datalist>
+          </label>
+          <label>Quantity
+            <input id="f-qty" type="number" inputmode="decimal" min="0" step="any" required>
+          </label>
+          <label>Price per share (not total)
+            <input id="f-price" type="number" inputmode="decimal" min="0" step="any" required>
+          </label>
+          <label>Broker cost (total)
+            <input id="f-fee" type="number" inputmode="decimal" min="0" step="any" value="0">
+          </label>
+          <label>Date
+            <input id="f-date" type="date" required>
+          </label>
+          <label>Time
+            <input id="f-time" type="time" step="1" required>
+          </label>
+        </div>
+        <div class="preview" id="preview"></div>
+        <div class="row">
+          <button type="submit" class="primary" id="f-submit">Save trade</button>
+          <button type="button" id="f-cancel" hidden>Cancel edit</button>
+        </div>
+        <p class="error" id="f-error" role="alert"></p>
+      </form>
+
+      <div class="card">
+        <div class="row between">
+          <h2 id="list-title">Trades</h2>
+          <div class="row">
+            <button type="button" id="day-prev" aria-label="Previous day">&larr;</button>
+            <button type="button" id="day-today">Today</button>
+            <button type="button" id="day-next" aria-label="Next day">&rarr;</button>
+          </div>
+        </div>
+        <div id="day-summary"></div>
+        <div class="scroll"><table id="trade-table"></table></div>
+        <div id="day-explain"></div>
+      </div>
+    </section>
+
+    <!-- CALENDAR -->
+    <section id="tab-calendar" class="tab" hidden>
+      <div class="card">
+        <div class="row between">
+          <button type="button" id="cal-prev" aria-label="Previous month">&larr;</button>
+          <h2 id="cal-title"></h2>
+          <button type="button" id="cal-next" aria-label="Next month">&rarr;</button>
+        </div>
+        <div id="cal-grid" class="cal"></div>
+        <p class="hint">Tap a day for details. The last column is the weekly total.</p>
+      </div>
+      <div id="cal-month" class="cards"></div>
+      <div id="cal-day" class="card" hidden></div>
+    </section>
+
+    <!-- REPORTS -->
+    <section id="tab-reports" class="tab" hidden>
+      <div class="card">
+        <div class="row wrap">
+          <div class="seg small" id="gran">
+            <button type="button" data-g="day" class="active">Day</button>
+            <button type="button" data-g="week">Week</button>
+            <button type="button" data-g="month">Month</button>
+            <button type="button" data-g="year">Year</button>
+          </div>
+        </div>
+        <div class="row wrap">
+          <label class="inline">From <input type="date" id="r-from"></label>
+          <label class="inline">To <input type="date" id="r-to"></label>
+        </div>
+        <div class="row wrap">
+          <button type="button" data-preset="month">This month</button>
+          <button type="button" data-preset="year">This year</button>
+          <button type="button" data-preset="all">All time</button>
+        </div>
+      </div>
+      <div id="r-cards" class="cards"></div>
+      <div class="card"><h2>Profit / loss per period</h2><div id="chart-bars"></div></div>
+      <div class="card"><h2>Cumulative profit / loss</h2><div id="chart-line"></div></div>
+      <div class="card"><h2>Periods</h2><div class="scroll"><table id="r-table"></table></div></div>
+      <div class="card"><h2>By stock</h2><div class="scroll"><table id="r-stocks"></table></div></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab" hidden>
+      <div class="card">
+        <h2>Settings</h2>
+        <label>Currency symbol
+          <input id="s-currency" maxlength="4" style="max-width:6rem">
+        </label>
+        <h3>How profit / loss is calculated</h3>
+        <ul class="plain">
+          <li>Buys and sells of the same stock are matched <strong>FIFO within the same day</strong>.</li>
+          <li>Broker cost is included: a buy costs quantity &times; price + cost; a sell returns quantity &times; price &minus; cost. Costs are split proportionally when only part of a trade is matched.</li>
+          <li>Shares bought but not sold that day (or sold without a buy that day) are flagged with &#9888; and are not counted in P/L until fixed.</li>
+        </ul>
+        <h3>Your data</h3>
+        <p class="hint">Everything is stored in this browser (IndexedDB) on this device only. Always open the app from the same address, otherwise you will see an empty journal.</p>
+        <button type="button" id="s-wipe" class="danger">Delete all trades</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="pnl.js"></script>
+  <script src="db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
