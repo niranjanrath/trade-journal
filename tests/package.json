@@ -1,0 +1,6 @@
+{
+  "name": "trade-journal-tests",
+  "private": true,
+  "scripts": { "test": "node pnl.test.js && node --test sync.test.mjs" },
+  "devDependencies": { "express": "^4.21.2", "express-pouchdb": "^4.2.0", "pouchdb": "^9.0.0", "pouchdb-adapter-memory": "^9.0.0" }
+}

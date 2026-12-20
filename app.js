@@ -1,10 +1,12 @@
-/* Trade Journal UI. Depends on pnl.js and db.js. */
+/* Trade Journal UI. Uses pnl.js (global), trade-store.js (local PouchDB) and database-sync.js (CouchDB sync). */
+import { store, sync } from './trade-store.js';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const pad = n => String(n).padStart(2, '0');
 const todayStr = () => fmtDate(new Date());
 const nowTime = () => { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cmpTrade = (a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : (a.created || 0) - (b.created || 0) || (a.id < b.id ? -1 : 1));
 
 const state = { trades: [], days: {}, currency: '€', date: todayStr(), editingId: null, cal: { y: 0, m: 0, sel: null }, gran: 'day', from: '', to: '' };
 
@@ -26,7 +28,7 @@ const longDate = s => parseDate(s).toLocaleDateString(undefined, { weekday: 'sho
 
 /* ---------- data ---------- */
 async function reload() {
-  state.trades = await DB.allTrades();
+  state.trades = await store.allTrades();
   state.days = buildDays(state.trades);
   const dl = $('#symbols');
   dl.innerHTML = [...new Set(state.trades.map(t => t.symbol))].sort().map(s => `<option value="${esc(s)}">`).join('');
@@ -94,8 +96,17 @@ async function submitTrade(e) {
   if (!(v.price > 0)) return (err.textContent = 'Price must be more than 0.');
   if (!(v.fee >= 0)) return (err.textContent = 'Broker cost cannot be negative.');
   if (!v.date || !v.time) return (err.textContent = 'Enter date and time.');
-  if (state.editingId != null) { v.id = state.editingId; await DB.putTrade(v); }
-  else await DB.addTrade(v);
+  try {
+    if (state.editingId != null) {
+      const old = state.trades.find(x => x.id === state.editingId);
+      await store.putTrade({ ...v, id: old.id, rev: old.rev, created: old.created });
+    } else await store.addTrade(v);
+  } catch (e) {
+    await reload(); renderTrades();
+    return (err.textContent = e.status === 409 || !state.trades.some(x => x.id === state.editingId) && state.editingId != null
+      ? 'This trade was changed by another device (sync) while you were editing. The list has been refreshed; please edit it again.'
+      : 'Could not save: ' + (e.message || e));
+  }
   state.date = v.date;
   await reload();
   resetForm(true);
@@ -122,7 +133,7 @@ function editTrade(id) {
 async function deleteTrade(id) {
   const t = state.trades.find(x => x.id === id);
   if (!t || !confirm(`Delete ${t.side} ${t.qty} ${t.symbol} @ ${t.price}?`)) return;
-  await DB.deleteTrade(id);
+  try { await store.deleteTrade(id); } catch (e) { if (e.status !== 404) alert('Could not delete: ' + (e.message || e)); }
   if (state.editingId === id) resetForm(true);
   await reload();
   rerender();
@@ -136,7 +147,7 @@ function tradeRows(list, actions, day) {
     return `<tr><td>${esc(t.time.slice(0, 8))}</td><td><span class="badge ${t.side === 'BUY' ? 'buy' : 'sell'}">${t.side}</span></td>
       <td><strong>${esc(t.symbol)}</strong></td><td>${qf.format(t.qty)}</td><td>${nf.format(t.price)}</td><td>${nf.format(t.fee)}</td>
       <td>${t.side === 'BUY' ? '−' : '+'}${money(total)}</td><td>${pl}</td>
-      ${actions ? `<td><button class="mini" data-edit="${t.id}">Edit</button> <button class="mini danger" data-del="${t.id}">Del</button></td>` : ''}</tr>`;
+      ${actions ? `<td><button class="mini" data-edit="${esc(t.id)}">Edit</button> <button class="mini danger" data-del="${esc(t.id)}">Del</button></td>` : ''}</tr>`;
   }).join('');
 }
 
@@ -177,7 +188,7 @@ function symbolNotes(day) {
 
 function renderTrades() {
   $('#f-date').value = $('#f-date').value || state.date;
-  const list = state.trades.filter(t => t.date === state.date).sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : a.id - b.id));
+  const list = state.trades.filter(t => t.date === state.date).sort(cmpTrade);
   const day = state.days[state.date];
   $('#list-title').textContent = state.date === todayStr() ? 'Today · ' + longDate(state.date) : longDate(state.date);
   $('#day-summary').innerHTML = day
@@ -352,6 +363,43 @@ function renderReports() {
     stocks.map(s => `<tr><td><strong>${esc(s.symbol)}</strong></td><td class="${cls(s.pnl)}">${money(s.pnl, true)}</td><td>${nf.format(s.fees)}</td><td>${s.trades}</td><td>${s.wins} / ${s.losses}</td></tr>`).join('') + '</tbody>';
 }
 
+/* ---------- sync UI ---------- */
+const STATE_LABEL = { offline: 'Offline', connecting: 'Connecting', syncing: 'Synchronising', synced: 'Synced', error: 'Error' };
+
+function renderSync(st) {
+  const pill = $('#sync-pill');
+  pill.textContent = (STATE_LABEL[st.state] || st.state) + (st.conflicts ? ` · ${st.conflicts}⚠` : '');
+  pill.className = 'pill ' + st.state;
+  const last = st.lastSync ? st.lastSync.toLocaleString() : 'never';
+  $('#sy-status').innerHTML = `<span class="pill ${st.state}">${STATE_LABEL[st.state]}</span> ${esc(st.message)}<br><span class="hint">Last successful sync: ${esc(last)}</span>${st.insecure ? '<br><span class="warn hint">&#9888; Plain http connection: acceptable on your home network, but the password is not encrypted in transit.</span>' : ''}`;
+  $('#sy-connect').disabled = st.connected && st.state !== 'error';
+  $('#sy-disconnect').disabled = !st.connected;
+  $('#sy-retry').disabled = !st.connected;
+}
+
+const fieldLabels = { side: 'Side', symbol: 'Stock', qty: 'Qty', price: 'Price', fee: 'Cost', date: 'Date', time: 'Time', updatedAt: 'Last changed' };
+function renderConflicts(list) {
+  $('#conflict-card').hidden = !list.length;
+  const banner = $('#conflict-banner');
+  banner.hidden = !list.length;
+  banner.innerHTML = list.length ? `&#9888; ${list.length > 1 ? list.length + ' sync conflicts need' : '1 sync conflict needs'} your review. <button type="button" class="mini" id="banner-go">Review</button>` : '';
+  $('#conflict-list').innerHTML = list.map(c => {
+    const versions = [c.winner, ...c.losers];
+    const keys = Object.keys(fieldLabels).filter(k => versions.some(v => v[k] !== undefined));
+    const cols = versions.map((v, i) => `<div class="ver"><strong>Version ${i + 1}</strong>${keys.map(k => `<div class="${versions.some(o => String(o[k]) !== String(v[k])) ? 'diff' : ''}"><span class="muted">${fieldLabels[k]}:</span> ${esc(v[k] === undefined ? '' : v[k])}</div>`).join('')}
+      <button type="button" class="mini primary" data-keep="${esc(c.id)}" data-ver="${i}">Keep this version</button></div>`).join('');
+    return `<div class="conflict"><div class="versions">${cols}</div></div>`;
+  }).join('');
+}
+
+async function keepVersion(id, idx) {
+  const c = [...sync.conflicts.values()].find(x => x.id === id);
+  if (!c) return;
+  await sync.resolve(id, [c.winner, ...c.losers][idx]);
+  await reload();
+  rerender();
+}
+
 /* ---------- misc ---------- */
 function rerender() {
   const tab = currentTab();
@@ -361,8 +409,8 @@ function rerender() {
 }
 
 async function init() {
-  try { await DB.open(); } catch (e) { document.body.innerHTML = '<p style="padding:20px">IndexedDB is not available in this browser mode (private window?).</p>'; return; }
-  state.currency = await DB.getSetting('currency', '€');
+  try { await store.init(); } catch (e) { document.body.innerHTML = '<p style="padding:20px">Could not open the local database: ' + esc(e.message || e) + '<br>Private browsing windows often block IndexedDB.</p>'; return; }
+  state.currency = await store.getSetting('currency', '€');
   $('#s-currency').value = state.currency;
   const now = new Date();
   state.cal.y = now.getFullYear(); state.cal.m = now.getMonth();
@@ -378,8 +426,8 @@ async function init() {
   $('#day-today').addEventListener('click', () => { state.date = todayStr(); if (state.editingId == null) $('#f-date').value = state.date; renderTrades(); });
   $('#tab-trades').addEventListener('click', e => {
     const ed = e.target.closest('[data-edit]'), dl = e.target.closest('[data-del]');
-    if (ed) editTrade(+ed.dataset.edit);
-    if (dl) deleteTrade(+dl.dataset.del);
+    if (ed) editTrade(ed.dataset.edit);
+    if (dl) deleteTrade(dl.dataset.del);
   });
 
   $('#cal-prev').addEventListener('click', () => { state.cal.m--; if (state.cal.m < 0) { state.cal.m = 11; state.cal.y--; } state.cal.sel = null; renderCalendar(); });
@@ -405,12 +453,49 @@ async function init() {
   $('#r-to').addEventListener('change', e => { state.to = e.target.value; renderReports(); });
   $$('[data-preset]').forEach(b => b.addEventListener('click', () => setPreset(b.dataset.preset)));
 
-  $('#s-currency').addEventListener('input', async e => { state.currency = e.target.value || '€'; await DB.setSetting('currency', state.currency); updatePreview(); });
+  let curTimer;
+  $('#s-currency').addEventListener('input', e => {
+    state.currency = e.target.value || '€'; updatePreview(); rerender();
+    clearTimeout(curTimer); curTimer = setTimeout(() => store.setSetting('currency', state.currency), 400);
+  });
   $('#s-wipe').addEventListener('click', async () => {
     if (!confirm('Delete ALL trades? This cannot be undone.')) return;
     if (!confirm('Really delete everything?')) return;
-    await DB.clearTrades(); await reload(); resetForm(false); renderTrades();
+    await store.clearTrades(); await reload(); resetForm(false); renderTrades();
   });
+
+  // ---- sync wiring ----
+  let refreshTimer;
+  sync.onChange(() => {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(async () => {
+      await reload();
+      const cur = await store.getSetting('currency', '€');
+      if (cur !== state.currency && document.activeElement !== $('#s-currency')) { state.currency = cur; $('#s-currency').value = cur; }
+      rerender();
+    }, 200);
+  });
+  sync.onStatus(renderSync);
+  sync.onConflicts(renderConflicts);
+  sync.onError(e => { if (e.code !== 'unreachable') $('#sy-error').textContent = e.message; });
+  try { $('#sy-url').value = localStorage.getItem('tj-server-url') || ''; } catch { /* ignore */ }
+
+  $('#sync-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('#sy-error').textContent = '';
+    const url = $('#sy-url').value, username = $('#sy-user').value, password = $('#sy-pass').value;
+    try {
+      await sync.connect({ url, username, password });
+      try { localStorage.setItem('tj-server-url', url.trim()); } catch { /* ignore */ }   // URL only, never credentials
+      $('#sy-pass').value = '';
+    } catch (err) { $('#sy-error').textContent = err.message; }
+  });
+  $('#sy-disconnect').addEventListener('click', async () => { await sync.disconnect(); $('#sy-user').value = ''; $('#sy-pass').value = ''; $('#sy-error').textContent = ''; });
+  $('#sy-retry').addEventListener('click', async () => { $('#sy-error').textContent = ''; try { await sync.retry(); } catch (err) { $('#sy-error').textContent = err.message; } });
+  $('#sync-pill').addEventListener('click', () => { showTab('settings'); $('#sync-card').scrollIntoView({ behavior: 'smooth' }); });
+  $('#conflict-banner').addEventListener('click', e => { if (e.target.id === 'banner-go') { showTab('settings'); $('#conflict-card').scrollIntoView({ behavior: 'smooth' }); } });
+  $('#conflict-list').addEventListener('click', e => { const b = e.target.closest('[data-keep]'); if (b) keepVersion(b.dataset.keep, +b.dataset.ver); });
+  window.addEventListener('pagehide', () => { $('#sy-pass').value = ''; });
 
   setPreset('month');
   resetForm(false);

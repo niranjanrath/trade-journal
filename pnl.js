@@ -7,7 +7,7 @@ function computeDay(trades) {
   const bySym = {};
   trades
     .slice()
-    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : (a.id || 0) - (b.id || 0)))
+    .sort((a, b) => (a.time < b.time ? -1 : a.time > b.time ? 1 : (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true })))
     .forEach(t => (bySym[t.symbol] = bySym[t.symbol] || []).push(t));
 
   const out = { pnl: 0, fees: 0, bought: 0, sold: 0, count: trades.length, symbols: {}, tradeInfo: {}, flagged: false };

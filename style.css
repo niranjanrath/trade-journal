@@ -96,3 +96,18 @@ details.explain { margin-top: 12px; border: 1px solid var(--line); border-radius
 details.explain summary { cursor: pointer; font-weight: 600; }
 details.explain .ex { margin-top: 10px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; }
 details.explain .ex div { margin-top: 3px; }
+
+.pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); cursor: pointer; }
+.pill.synced { background: var(--pos-bg); color: var(--pos); border-color: var(--pos); }
+.pill.syncing, .pill.connecting { background: var(--bg); color: var(--accent); border-color: var(--accent); }
+.pill.error { background: var(--neg-bg); color: var(--neg); border-color: var(--neg); }
+.sync-status { margin-bottom: 12px; font-size: 14px; }
+.sync-status .pill { cursor: default; margin-right: 4px; }
+.banner { background: var(--neg-bg); color: var(--text); border: 1px solid var(--neg); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 12px; }
+.conflict { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; background: var(--bg); }
+.conflict .versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.conflict .ver { font-size: 13px; }
+.conflict .ver .diff { background: var(--neg-bg); border-radius: 4px; padding: 0 3px; }
+.conflict .ver button { margin-top: 8px; }
+code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+button:disabled { opacity: 0.45; cursor: not-allowed; }

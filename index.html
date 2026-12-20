@@ -11,7 +11,7 @@
 </head>
 <body>
   <header class="top">
-    <h1>Trade Journal</h1>
+    <div class="row between" style="margin:0 0 6px"><h1 style="margin:0">Trade Journal</h1><button type="button" id="sync-pill" class="pill offline" title="Sync status – tap for settings">Offline</button></div>
     <nav id="tabs" aria-label="Sections">
       <button data-tab="trades" class="active">Trades</button>
       <button data-tab="calendar">Calendar</button>
@@ -21,6 +21,7 @@
   </header>
 
   <main>
+    <div id="conflict-banner" class="banner" hidden></div>
     <!-- TRADES -->
     <section id="tab-trades" class="tab">
       <form id="trade-form" class="card" autocomplete="off">
@@ -130,14 +131,41 @@
           <li>Shares bought but not sold that day (or sold without a buy that day) are flagged with &#9888; and are not counted in P/L until fixed.</li>
         </ul>
         <h3>Your data</h3>
-        <p class="hint">Everything is stored in this browser (IndexedDB) on this device only. Always open the app from the same address, otherwise you will see an empty journal.</p>
+        <p class="hint">Every trade is stored first in this browser (PouchDB on IndexedDB), so the app works without internet. Sync to CouchDB is optional and runs in the background. Always open the app from the same address, otherwise you will see an empty journal.</p>
         <button type="button" id="s-wipe" class="danger">Delete all trades</button>
+      </div>
+
+      <div class="card" id="sync-card">
+        <h2>CouchDB sync</h2>
+        <div id="sy-status" class="sync-status"></div>
+        <form id="sync-form" autocomplete="off">
+          <label>CouchDB server URL
+            <input id="sy-url" type="url" placeholder="http://192.168.1.20:5984 or https://…" required>
+          </label>
+          <div class="grid">
+            <label>Username <input id="sy-user" autocomplete="off" autocapitalize="off" required></label>
+            <label>Password <input id="sy-pass" type="password" autocomplete="new-password" required></label>
+          </div>
+          <div class="row wrap">
+            <button type="submit" class="primary" id="sy-connect">Connect</button>
+            <button type="button" id="sy-retry">Sync now / retry</button>
+            <button type="button" id="sy-disconnect">Disconnect</button>
+          </div>
+        </form>
+        <p class="error" id="sy-error" role="alert"></p>
+        <p class="hint">The database name <code>trade-journal</code> is added to the URL automatically. Username and password are kept in memory only: they are forgotten when you disconnect or close the app, so you connect again each session. Plain <code>http://</code> is accepted for addresses on your own network (192.168.x.x, 10.x.x.x, <code>nas.local</code>, a plain name like <code>nas</code>); anything else needs <code>https://</code>. Use a CouchDB user that only has access to this database, never an administrator.</p>
+      </div>
+
+      <div class="card" id="conflict-card" hidden>
+        <h2>Sync conflicts</h2>
+        <p class="hint">The same record was changed on two devices. Nothing was overwritten: pick the version to keep.</p>
+        <div id="conflict-list"></div>
       </div>
     </section>
   </main>
 
   <script src="pnl.js"></script>
-  <script src="db.js"></script>
-  <script src="app.js"></script>
+  <script src="vendor/pouchdb.min.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
